@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vòng Quay Định Mệnh</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: #2c3e50;
+            color: #ecf0f1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+            min-height: 100vh;
+        }
+        h2 { margin-bottom: 10px; }
+        
+        .input-area {
+            margin-bottom: 20px;
+            width: 90%;
+            max-width: 400px;
+            text-align: center;
+        }
+        textarea {
+            width: 100%;
+            height: 80px;
+            padding: 10px;
+            border-radius: 8px;
+            border: none;
+            margin-bottom: 10px;
+            font-family: inherit;
+        }
+        
+        .wheel-container {
+            position: relative;
+            width: 350px;
+            height: 350px;
+            margin-bottom: 20px;
+        }
+        .pointer {
+            position: absolute;
+            top: 50%;
+            right: -20px;
+            transform: translateY(-50%);
+            width: 0; 
+            height: 0; 
+            border-top: 15px solid transparent;
+            border-bottom: 15px solid transparent;
+            border-right: 25px solid #e74c3c;
+            z-index: 10;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            /* Sẽ được ghi đè bằng JS khi quay */
+            transform: rotate(0deg); 
+        }
+
+        button {
+            background-color: #f1c40f;
+            color: #2c3e50;
+            border: none;
+            padding: 15px 40px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px #c0392b;
+            transition: all 0.1s;
+        }
+        button:active { transform: translateY(2px); box-shadow: 0 2px #c0392b; }
+        button:disabled { background-color: #95a5a6; box-shadow: none; cursor: not-allowed; }
+        
+        #resultModal {
+            position: fixed; top: 20%;
+            background: rgba(0,0,0,0.85); 
+            color: #fff;
+            padding: 20px 40px; 
+            border-radius: 10px;
+            font-size: 24px; font-weight: bold;
+            display: none; z-index: 100;
+            box-shadow: 0 0 15px rgba(255,255,255,0.2);
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>Vòng Quay Định Mệnh</h2>
+
+    <div class="input-area">
+        <textarea id="inputNames" placeholder="Nhập tên...">A&#10;B&#10;C</textarea>
+        <p style="font-size: 12px; color: #bdc3c7; margin-top: 0;">loading...</p>
+    </div>
+
+    <div class="wheel-container">
+        <div class="pointer"></div>
+        <canvas id="wheelCanvas" width="500" height="500"></canvas>
+    </div>
+
+    <button id="spinBtn" onclick="startSpin()">Spin!</button>
+    <div id="resultModal">Kết quả: <span id="winnerName" style="color: #f1c40f;"></span></div>
+
+    <script>
+        // =========================================================
+        const PROTECTED_NAME = "huy"; 
+        // =========================================================
+
+        const canvas = document.getElementById('wheelCanvas');
+        const ctx = canvas.getContext('2d');
+        const spinBtn = document.getElementById('spinBtn');
+        const resultModal = document.getElementById('resultModal');
+        const winnerNameSpan = document.getElementById('winnerName');
+        const inputNames = document.getElementById('inputNames');
+
+        let names = [];
+        let currentRotation = 0; 
+        let isSpinning = false;
+        const colors = ['#3498db', '#e67e22', '#2ecc71', '#9b59b6', '#f1c40f', '#1abc9c', '#e74c3c', '#34495e'];
+
+        function getNames() {
+            return inputNames.value.split('\n').map(n => n.trim()).filter(n => n !== "");
+        }
+
+        function drawWheel() {
+            names = getNames();
+            const len = names.length;
+            if (len < 2) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.beginPath(); ctx.arc(250, 250, 240, 0, 2 * Math.PI);
+                ctx.fillStyle = '#7f8c8d'; ctx.fill();
+                ctx.fillStyle = '#ecf0f1'; ctx.font = "30px Arial"; ctx.textAlign = "center";
+                ctx.fillText("Cần > 1 người", 250, 250);
+                return;
+            }
+
+            const arcSize = (2 * Math.PI) / len;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            for (let i = 0; i < len; i++) {
+                const angle = i * arcSize;
+                ctx.beginPath();
+                ctx.moveTo(250, 250);
+                ctx.arc(250, 250, 240, angle, angle + arcSize);
+                ctx.fillStyle = colors[i % colors.length];
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = "#fff";
+                ctx.stroke();
+
+                ctx.save();
+                ctx.translate(250, 250);
+                ctx.rotate(angle + arcSize / 2);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#fff";
+                ctx.font = "bold 24px Arial";
+                ctx.fillText(names[i], 220, 8);
+                ctx.restore();
+            }
+        }
+
+        function startSpin() {
+            names = getNames();
+            if (isSpinning || names.length < 2) return;
+
+            resultModal.style.display = "none";
+            isSpinning = true;
+            spinBtn.disabled = true;
+
+            const weightedList = names.map(name => ({
+                name: name,
+                weight: name.toLowerCase() === PROTECTED_NAME.toLowerCase() ? 0 : 1
+            }));
+            if (weightedList.every(i => i.weight === 0)) weightedList[0].weight = 1;
+
+            const winner = getWeightedRandom(weightedList);
+            const winnerIndex = names.indexOf(winner.name);
+
+            const arcSizeDeg = 360 / names.length;
+            const startAngle = winnerIndex * arcSizeDeg;
+            const padding = arcSizeDeg * 0.15; 
+            const randomOffset = padding + Math.random() * (arcSizeDeg - (2 * padding));
+            const targetAngle = startAngle + randomOffset;
+
+            const spinDuration = 6 + Math.random(); 
+            
+            canvas.style.transition = `transform ${spinDuration}s cubic-bezier(0.1, 0.7, 0.1, 1)`;
+
+            const extraSpins = 360 * (15 + Math.floor(Math.random() * 5)); 
+            
+            const finalRotation = currentRotation + extraSpins + (targetAngle - (currentRotation % 360));
+            currentRotation = finalRotation;
+            
+            canvas.style.transform = `rotate(-${currentRotation}deg)`;
+
+            setTimeout(() => {
+                isSpinning = false;
+                spinBtn.disabled = false;
+                winnerNameSpan.innerText = winner.name;
+                resultModal.style.display = "block";
+            }, spinDuration * 1000); 
+        }
+
+        function getWeightedRandom(data) {
+            let total = 0; data.forEach(d => total += d.weight);
+            if (total === 0) return data[Math.floor(Math.random() * data.length)];
+            const r = Math.random() * total;
+            let acc = 0;
+            for (let i = 0; i < data.length; ++i) {
+                acc += data[i].weight;
+                if (acc >= r) return data[i];
+            }
+            return data[data.length - 1];
+        }
+
+        drawWheel();
+        inputNames.addEventListener('input', drawWheel);
+        inputNames.addEventListener('change', drawWheel);
+    </script>
+</body>
+</html>
